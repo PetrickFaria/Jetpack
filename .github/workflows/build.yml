@@ -1,6 +1,10 @@
 name: Build Jetpack
 on:
   push:
+    tags:
+      - 'v*-neoforge'
+    branches:
+      - '**'
   pull_request:
   workflow_dispatch:
 permissions:
@@ -33,3 +37,37 @@ jobs:
           name: jetpack-${{ github.sha }}
           path: build/libs/jetpack-*.jar
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: jetpack-${{ github.sha }}
+          path: release
+      - name: Publish the tested NeoForge JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          version="${version%-neoforge}"
+          jar="release/jetpack-${version}.jar"
+          test -f "$jar"
+          gh release create "$GITHUB_REF_NAME" "$jar" --verify-tag --latest \
+            --title "Jetpack $version — Minecraft 1.21.11 / NeoForge 21.11.48" \
+            --notes-file - <<'NOTES'
+          Requer **Minecraft Java 1.21.11**, **NeoForge 21.11.48** e **Java 21**.
+
+          Coloque o JAR na pasta `mods` do cliente. Em multiplayer, instale o mesmo JAR também no servidor.
+
+          A migração mantém os seis jetpacks, as receitas, o combustível, os controles e os limites de voo. A compilação, os testes e a verificação dos recursos do JAR executam antes da publicação.
+
+          A versão para Minecraft 1.19.2 e Forge 43.5.0 continua na [branch main](https://github.com/PetrickFaria/Jetpack/tree/main).
+          NOTES
