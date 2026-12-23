@@ -15,15 +15,21 @@ public final class JetpackInventorySlots {
     }
 
     public static boolean isEquipmentSlotAt(int guiWidth, int guiHeight, double mouseX, double mouseY) {
-        int left = equipmentSlotLeft(guiWidth);
-        int top = equipmentSlotTop(guiHeight);
+        return isEquipmentSlotAtOrigin((guiWidth - 176) / 2, (guiHeight - 166) / 2, mouseX, mouseY);
+    }
+
+    static boolean isEquipmentSlotAtOrigin(int originX, int originY, double mouseX, double mouseY) {
+        int left = originX + EQUIPMENT_SLOT_X;
+        int top = originY + EQUIPMENT_SLOT_Y;
         return mouseX >= left && mouseX < left + EQUIPMENT_SLOT_SIZE
                 && mouseY >= top && mouseY < top + EQUIPMENT_SLOT_SIZE;
     }
 
     public static int menuSlotAt(int guiWidth, int guiHeight, double mouseX, double mouseY) {
-        int left = (guiWidth - 176) / 2;
-        int top = (guiHeight - 166) / 2;
+        return menuSlotAtOrigin((guiWidth - 176) / 2, (guiHeight - 166) / 2, mouseX, mouseY);
+    }
+
+    static int menuSlotAtOrigin(int left, int top, double mouseX, double mouseY) {
         int column = (int) Math.floor((mouseX - left - 8) / 18.0D);
         if (column < 0 || column >= 9) return -1;
         double relativeY = mouseY - top - 84;

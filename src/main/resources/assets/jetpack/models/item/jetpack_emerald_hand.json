@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "jetpack:entity/jetpack_emerald"
+    "layer0": "jetpack:item/jetpack_emerald_hand"
   }
 }

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "NRN",
+    "NEN",
+    "RNR"
+  ],
+  "key": {
+    "N": "minecraft:netherite_ingot",
+    "R": "minecraft:redstone_block",
+    "E": "jetpack:jetpack_diamond"
+  },
+  "result": {
+    "count": 1,
+    "id": "jetpack:jetpack_netherite"
+  }
+}

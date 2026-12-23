@@ -2,15 +2,15 @@ package br.com.petrickfaria.jetpack.client;
 
 import br.com.petrickfaria.jetpack.item.JetpackItem;
 import br.com.petrickfaria.jetpack.menu.JetpackFuelMenu;
-import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.resources.ResourceLocation;
-import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.resources.Identifier;
 
 public final class JetpackFuelScreen extends AbstractContainerScreen<JetpackFuelMenu> {
-    private static final ResourceLocation FURNACE_TEXTURE = new ResourceLocation("jetpack", "textures/gui/furnace_flame.png");
+    private static final Identifier FURNACE_TEXTURE = Identifier.fromNamespaceAndPath("jetpack", "textures/gui/furnace_flame.png");
     public JetpackFuelScreen(JetpackFuelMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         this.imageWidth = 176;
@@ -19,75 +19,70 @@ public final class JetpackFuelScreen extends AbstractContainerScreen<JetpackFuel
     }
 
     @Override
-    protected void renderBg(PoseStack pose, float partialTick, int mouseX, int mouseY) {
+    protected void renderBg(GuiGraphics pose, float partialTick, int mouseX, int mouseY) {
         int x = this.leftPos;
         int y = this.topPos;
         Palette palette = palette();
 
         // A roomier layout separates the title, ER meter, burner and player inventory.
-        fill(pose, x, y, x + imageWidth, y + imageHeight, palette.outer());
-        fill(pose, x + 1, y + 1, x + imageWidth - 1, y + imageHeight - 1, palette.rim());
-        fill(pose, x + 2, y + 2, x + imageWidth - 2, y + imageHeight - 2, palette.inset());
-        fill(pose, x + 4, y + 4, x + imageWidth - 4, y + imageHeight - 4, palette.surface());
+        pose.fill(x, y, x + imageWidth, y + imageHeight, palette.outer());
+        pose.fill(x + 1, y + 1, x + imageWidth - 1, y + imageHeight - 1, palette.rim());
+        pose.fill(x + 2, y + 2, x + imageWidth - 2, y + imageHeight - 2, palette.inset());
+        pose.fill(x + 4, y + 4, x + imageWidth - 4, y + imageHeight - 4, palette.surface());
 
         // Centered title plaque with a clean inset and small material-colored end caps.
-        fill(pose, x + 5, y + 5, x + imageWidth - 5, y + 35, palette.header());
-        fill(pose, x + 16, y + 5, x + 160, y + 34, palette.accentDark());
-        fill(pose, x + 17, y + 6, x + 159, y + 33, palette.rim());
-        fill(pose, x + 19, y + 8, x + 157, y + 32, palette.header());
-        fill(pose, x + 32, y + 30, x + 144, y + 31, palette.highlight());
-        fill(pose, x + 5, y + 35, x + imageWidth - 5, y + 36, palette.accent());
-        fill(pose, x + 7, y + 7, x + 10, y + 10, palette.highlight());
-        fill(pose, x + imageWidth - 10, y + 7, x + imageWidth - 7, y + 10, palette.highlight());
+        pose.fill(x + 5, y + 5, x + imageWidth - 5, y + 35, palette.header());
+        pose.fill(x + 16, y + 5, x + 160, y + 34, palette.accentDark());
+        pose.fill(x + 17, y + 6, x + 159, y + 33, palette.rim());
+        pose.fill(x + 19, y + 8, x + 157, y + 32, palette.header());
+        pose.fill(x + 32, y + 30, x + 144, y + 31, palette.highlight());
+        pose.fill(x + 5, y + 35, x + imageWidth - 5, y + 36, palette.accent());
+        pose.fill(x + 7, y + 7, x + 10, y + 10, palette.highlight());
+        pose.fill(x + imageWidth - 10, y + 7, x + imageWidth - 7, y + 10, palette.highlight());
 
         // ER meter has a deeper tray and a centered bar with legible side labels.
-        fill(pose, x + 8, y + 38, x + imageWidth - 8, y + 59, palette.panel());
-        fill(pose, x + 8, y + 38, x + imageWidth - 8, y + 39, palette.highlight());
-        fill(pose, x + 10, y + 56, x + imageWidth - 10, y + 57, palette.accentDark());
+        pose.fill(x + 8, y + 38, x + imageWidth - 8, y + 59, palette.panel());
+        pose.fill(x + 8, y + 38, x + imageWidth - 8, y + 39, palette.highlight());
+        pose.fill(x + 10, y + 56, x + imageWidth - 10, y + 57, palette.accentDark());
         int bx = x + 46;
         int by = y + 45;
-        fill(pose, bx - 3, by - 2, bx + 87, by + 8, 0xFF1A1D20);
-        fill(pose, bx - 2, by - 1, bx + 86, by + 7, 0xFF9AA1A3);
-        fill(pose, bx - 1, by, bx + 85, by + 6, 0xFF25292D);
-        fill(pose, bx, by + 1, bx + 84, by + 5, 0xFF5A1516);
+        pose.fill(bx - 3, by - 2, bx + 87, by + 8, 0xFF1A1D20);
+        pose.fill(bx - 2, by - 1, bx + 86, by + 7, 0xFF9AA1A3);
+        pose.fill(bx - 1, by, bx + 85, by + 6, 0xFF25292D);
+        pose.fill(bx, by + 1, bx + 84, by + 5, 0xFF5A1516);
         int energy = Math.max(0, Math.min(JetpackItem.CAPACITY, menu.energy()));
         int width = Math.round(82.0F * energy / JetpackItem.CAPACITY);
         if (width > 0) {
-            fill(pose, bx + 1, by + 2, bx + 1 + width, by + 5, 0xFFCF2929);
-            fill(pose, bx + 1, by + 2, bx + 1 + width, by + 3, 0xFFFF7A70);
-            fill(pose, bx + 1, by + 4, bx + 1 + width, by + 5, 0xFF9E1C21);
+            pose.fill(bx + 1, by + 2, bx + 1 + width, by + 5, 0xFFCF2929);
+            pose.fill(bx + 1, by + 2, bx + 1 + width, by + 3, 0xFFFF7A70);
+            pose.fill(bx + 1, by + 4, bx + 1 + width, by + 5, 0xFF9E1C21);
         }
         for (int tick = 1; tick < 10; tick++) {
             int tickX = bx + 1 + tick * 8;
-            if (tickX < bx + 1 + width) fill(pose, tickX, by + 3, tickX + 1, by + 5, 0xFF762020);
+            if (tickX < bx + 1 + width) pose.fill(tickX, by + 3, tickX + 1, by + 5, 0xFF762020);
         }
 
         // Fuel chamber: burner is separated from the actual clickable fuel slot.
-        fill(pose, x + 5, y + 61, x + imageWidth - 5, y + 97, palette.panel());
-        fill(pose, x + 5, y + 61, x + imageWidth - 5, y + 62, palette.highlight());
+        pose.fill(x + 5, y + 61, x + imageWidth - 5, y + 97, palette.panel());
+        pose.fill(x + 5, y + 61, x + imageWidth - 5, y + 62, palette.highlight());
         if (menu.burnLeft() > 0 && menu.burnTotal() > 0) {
             int flameHeight = Math.max(1, Math.min(13,
                     (int) Math.ceil(13.0D * menu.burnLeft() / menu.burnTotal())));
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-            RenderSystem.setShaderTexture(0, FURNACE_TEXTURE);
-            blit(pose, x + JetpackFuelMenu.FUEL_SLOT_X + 1,
-                    y + JetpackFuelMenu.FUEL_SLOT_Y - 2 - flameHeight,
+            pose.blit(RenderPipelines.GUI_TEXTURED, FURNACE_TEXTURE,
+                    x + JetpackFuelMenu.FUEL_SLOT_X + 1, y + JetpackFuelMenu.FUEL_SLOT_Y - 2 - flameHeight,
                     0, 13 - flameHeight, 14, flameHeight, 14, 14);
-            RenderSystem.disableBlend();
         }
 
         // Distinct inventory header and lower well keep the grid visually grounded.
-        fill(pose, x + 5, y + 99, x + imageWidth - 5, y + 100, palette.rim());
-        fill(pose, x + 5, y + 103, x + imageWidth - 5, y + imageHeight - 5, palette.inset());
-        fill(pose, x + 8, y + 110, x + imageWidth - 8, y + imageHeight - 6, palette.panel());
-        fill(pose, x + 8, y + 110, x + imageWidth - 8, y + 111, palette.highlight());
+        pose.fill(x + 5, y + 99, x + imageWidth - 5, y + 100, palette.rim());
+        pose.fill(x + 5, y + 103, x + imageWidth - 5, y + imageHeight - 5, palette.inset());
+        pose.fill(x + 8, y + 110, x + imageWidth - 8, y + imageHeight - 6, palette.panel());
+        pose.fill(x + 8, y + 110, x + imageWidth - 8, y + 111, palette.highlight());
 
         // Slot wells align with the functional menu hitboxes.
         for (int[] corner : new int[][] {{7, 7}, {imageWidth - 10, 7}}) {
-            fill(pose, x + corner[0], y + corner[1], x + corner[0] + 2, y + corner[1] + 2, palette.highlight());
-            fill(pose, x + corner[0], y + corner[1] + 1, x + corner[0] + 2, y + corner[1] + 2, palette.accentDark());
+            pose.fill(x + corner[0], y + corner[1], x + corner[0] + 2, y + corner[1] + 2, palette.highlight());
+            pose.fill(x + corner[0], y + corner[1] + 1, x + corner[0] + 2, y + corner[1] + 2, palette.accentDark());
         }
         drawSlotFrame(pose, x + JetpackFuelMenu.FUEL_SLOT_X, y + JetpackFuelMenu.FUEL_SLOT_Y, palette);
         for (int row = 0; row < 3; row++)
@@ -99,28 +94,28 @@ public final class JetpackFuelScreen extends AbstractContainerScreen<JetpackFuel
     }
 
     @Override
-    protected void renderLabels(PoseStack pose, int mouseX, int mouseY) {
+    protected void renderLabels(GuiGraphics pose, int mouseX, int mouseY) {
         Palette palette = palette();
         String title = "Jetpack";
         String subtitle = "(" + menu.materialName() + ")";
-        this.font.draw(pose, title, (this.imageWidth - this.font.width(title)) / 2, 10, 0xFFF8F6EE);
-        this.font.draw(pose, subtitle, (this.imageWidth - this.font.width(subtitle)) / 2, 21, palette.subtitle());
-        this.font.draw(pose, "ER", 18, 44, 0xFFF8F6EE);
+        pose.drawString(this.font, title, (this.imageWidth - this.font.width(title)) / 2, 10, 0xFFF8F6EE, false);
+        pose.drawString(this.font, subtitle, (this.imageWidth - this.font.width(subtitle)) / 2, 21, palette.subtitle(), false);
+        pose.drawString(this.font, "ER", 18, 44, 0xFFF8F6EE, false);
         String percent = Math.round(menu.energy() * 100.0F / JetpackItem.CAPACITY) + "%";
-        this.font.draw(pose, percent, 137, 44, 0xFFF8F6EE);
-        this.font.draw(pose, "Inventário", this.inventoryLabelX, this.inventoryLabelY, 0xFFE0DDD4);
+        pose.drawString(this.font, percent, 137, 44, 0xFFF8F6EE, false);
+        pose.drawString(this.font, "Inventário", this.inventoryLabelX, this.inventoryLabelY, 0xFFE0DDD4, false);
     }
 
-    private void drawSlotFrame(PoseStack pose, int x, int y, Palette palette) {
+    private void drawSlotFrame(GuiGraphics pose, int x, int y, Palette palette) {
         x -= 1;
         y -= 1;
-        fill(pose, x, y, x + 18, y + 18, palette.accentDark());
-        fill(pose, x + 1, y + 1, x + 17, y + 17, palette.rim());
-        fill(pose, x + 2, y + 2, x + 16, y + 16, palette.slotFace());
-        fill(pose, x + 2, y + 2, x + 16, y + 3, palette.highlight());
-        fill(pose, x + 2, y + 3, x + 3, y + 16, palette.highlight());
-        fill(pose, x + 3, y + 15, x + 16, y + 16, palette.accentDark());
-        fill(pose, x + 15, y + 3, x + 16, y + 15, palette.accentDark());
+        pose.fill(x, y, x + 18, y + 18, palette.accentDark());
+        pose.fill(x + 1, y + 1, x + 17, y + 17, palette.rim());
+        pose.fill(x + 2, y + 2, x + 16, y + 16, palette.slotFace());
+        pose.fill(x + 2, y + 2, x + 16, y + 3, palette.highlight());
+        pose.fill(x + 2, y + 3, x + 3, y + 16, palette.highlight());
+        pose.fill(x + 3, y + 15, x + 16, y + 16, palette.accentDark());
+        pose.fill(x + 15, y + 3, x + 16, y + 15, palette.accentDark());
     }
 
     private Palette palette() {

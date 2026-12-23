@@ -1,25 +1,7 @@
 {
-  "loader": "forge:separate_transforms",
-  "base": {
-    "parent": "minecraft:item/generated",
-    "textures": {
-      "layer0": "jetpack:item/jetpack_diamond"
-    },
-    "gui_light": "front"
-  },
-  "perspectives": {
-    "firstperson_righthand": {
-      "parent": "jetpack:item/jetpack_diamond_hand"
-    },
-    "firstperson_lefthand": {
-      "parent": "jetpack:item/jetpack_diamond_hand"
-    },
-    "thirdperson_righthand": {
-      "parent": "jetpack:item/jetpack_diamond_hand"
-    },
-    "thirdperson_lefthand": {
-      "parent": "jetpack:item/jetpack_diamond_hand"
-    }
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "jetpack:item/jetpack_diamond"
   },
   "gui_light": "front"
 }

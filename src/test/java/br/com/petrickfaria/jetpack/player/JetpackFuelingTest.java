@@ -1,7 +1,7 @@
 package br.com.petrickfaria.jetpack.player;
 
 import org.junit.jupiter.api.Test;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import br.com.petrickfaria.jetpack.item.JetpackItem;
 import br.com.petrickfaria.jetpack.item.JetpackEnergyDrain;
 import br.com.petrickfaria.jetpack.menu.JetpackFuelMenu;
@@ -13,15 +13,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class JetpackFuelingTest {
     @Test
     void onlyCoalAndCharcoalAreAccepted() {
-        assertTrue(JetpackFueling.isAllowedFuelId(new ResourceLocation("minecraft", "coal")));
-        assertTrue(JetpackFueling.isAllowedFuelId(new ResourceLocation("minecraft", "charcoal")));
-        assertFalse(JetpackFueling.isAllowedFuelId(new ResourceLocation("minecraft", "coal_block")));
-        assertFalse(JetpackFueling.isAllowedFuelId(new ResourceLocation("minecraft", "stick")));
-        assertFalse(JetpackFueling.isAllowedFuelId(new ResourceLocation("minecraft", "oak_planks")));
-        assertFalse(JetpackFueling.isAllowedFuelId(new ResourceLocation("minecraft", "oak_log")));
-        assertFalse(JetpackFueling.isAllowedFuelId(new ResourceLocation("minecraft", "lava_bucket")));
-        assertFalse(JetpackFueling.isAllowedFuelId(new ResourceLocation("minecraft", "dried_kelp_block")));
-        assertFalse(JetpackFueling.isAllowedFuelId(new ResourceLocation("minecraft", "blaze_rod")));
+        assertTrue(JetpackFueling.isAllowedFuelId(Identifier.fromNamespaceAndPath("minecraft", "coal")));
+        assertTrue(JetpackFueling.isAllowedFuelId(Identifier.fromNamespaceAndPath("minecraft", "charcoal")));
+        assertFalse(JetpackFueling.isAllowedFuelId(Identifier.fromNamespaceAndPath("minecraft", "coal_block")));
+        assertFalse(JetpackFueling.isAllowedFuelId(Identifier.fromNamespaceAndPath("minecraft", "stick")));
+        assertFalse(JetpackFueling.isAllowedFuelId(Identifier.fromNamespaceAndPath("minecraft", "oak_planks")));
+        assertFalse(JetpackFueling.isAllowedFuelId(Identifier.fromNamespaceAndPath("minecraft", "oak_log")));
+        assertFalse(JetpackFueling.isAllowedFuelId(Identifier.fromNamespaceAndPath("minecraft", "lava_bucket")));
+        assertFalse(JetpackFueling.isAllowedFuelId(Identifier.fromNamespaceAndPath("minecraft", "dried_kelp_block")));
+        assertFalse(JetpackFueling.isAllowedFuelId(Identifier.fromNamespaceAndPath("minecraft", "blaze_rod")));
         assertFalse(JetpackFueling.isAllowedFuelId(null));
     }
 

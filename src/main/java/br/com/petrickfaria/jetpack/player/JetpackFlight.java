@@ -15,14 +15,13 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import com.mojang.math.Vector3f;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
-@Mod.EventBusSubscriber(modid = "jetpack")
+@EventBusSubscriber(modid = "jetpack")
 public final class JetpackFlight {
     private static final String FLIGHT_KEY = "jetpack_flight";
     private static final int SURFACE_SEARCH_DEPTH = 128;
@@ -41,7 +40,7 @@ public final class JetpackFlight {
     public static final double TERRAIN_CORRECTION_ACCELERATION = 0.06D;
     private static final float CREATIVE_FLY_SPEED = 0.05F;
     private static final DustParticleOptions RED_THRUST =
-            new DustParticleOptions(new Vector3f(0.95F, 0.025F, 0.015F), 0.8F);
+            new DustParticleOptions(0xF20604, 0.8F);
 
     public static void handleInput(ServerPlayer player, boolean toggle, boolean up, boolean down, float strafe, float forward) {
         var state = state(player);
@@ -53,7 +52,7 @@ public final class JetpackFlight {
         // Do not independently time the same taps on the server: packet timing can
         // differ enough to miss a valid retoggle during a fall.
         if (toggle) {
-            if (state.getBoolean("active")) stop(player, state);
+            if (state.getBooleanOr("active", false)) stop(player, state);
             else start(player, state);
         }
     }
@@ -94,15 +93,15 @@ public final class JetpackFlight {
     }
 
     private static void stop(Player player, net.minecraft.nbt.CompoundTag state) {
-        if (!state.getBoolean("active")) return;
+        if (!state.getBooleanOr("active", false)) return;
         state.putBoolean("active", false);
         state.putBoolean("down", false);
         // A game-mode change owns its abilities; do not overwrite Creative/Spectator permissions.
         if (!player.isCreative() && !player.isSpectator()) {
             var abilities = player.getAbilities();
-            abilities.mayfly = state.getBoolean("previousMayfly");
-            abilities.flying = state.getBoolean("previousFlying") && abilities.mayfly;
-            abilities.setFlyingSpeed(state.getFloat("previousFlySpeed"));
+            abilities.mayfly = state.getBooleanOr("previousMayfly", false);
+            abilities.flying = state.getBooleanOr("previousFlying", false) && abilities.mayfly;
+            abilities.setFlyingSpeed(state.getFloatOr("previousFlySpeed", 0.0F));
         }
         if (player instanceof ServerPlayer serverPlayer) {
             serverPlayer.onUpdateAbilities();
@@ -111,26 +110,25 @@ public final class JetpackFlight {
     }
 
     @SubscribeEvent
-    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || event.side.isClient()) return;
-        Player player = event.player;
+    public static void onPlayerTick(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
         var state = state(player);
         if (player.isCreative() || player.isSpectator()) {
             stop(player, state);
             syncThrustSound(player, state, false);
             return;
         }
-        if (state.getBoolean("active")) tickPoweredFlight(player, state);
+        if (state.getBooleanOr("active", false)) tickPoweredFlight(player, state);
         else tickControlledDescent(player, state);
-        boolean active = state.getBoolean("active");
+        boolean active = state.getBooleanOr("active", false);
         boolean hasEnergy = equippedPack(player).energy > 0;
         boolean thrusting = shouldPlayThrustSound(active, hasEnergy,
-                state.getBoolean("down"), player.isOnGround());
+                state.getBooleanOr("down", false), player.onGround());
         syncThrustSound(player, state, thrusting);
     }
 
     private static void tickPoweredFlight(Player player, net.minecraft.nbt.CompoundTag state) {
-        if (shouldStopOnLanding(state.getBoolean("down"), player.isOnGround())) {
+        if (shouldStopOnLanding(state.getBooleanOr("down", false), player.onGround())) {
             stop(player, state);
             return;
         }
@@ -140,39 +138,39 @@ public final class JetpackFlight {
             return;
         }
 
-        double previousY = state.getDouble("lastFlightY");
+        double previousY = state.getDoubleOr("lastFlightY", 0.0D);
         boolean hasPreviousY = state.contains("lastFlightY");
-        double previousCeiling = state.getDouble("ceiling");
+        double previousCeiling = state.getDoubleOr("ceiling", 0.0D);
         boolean hadCeiling = state.contains("ceiling");
 
         // Measure the actual ascent displacement after vanilla has moved the player.
         // This includes the jump impulse, retained vertical momentum, tick ordering,
         // and any server-side movement processing instead of assuming flySpeed is distance.
         double currentY = player.getY();
-        boolean newlyLoweredTerrain = state.getBoolean("terrainCorrection");
+        boolean newlyLoweredTerrain = state.getBooleanOr("terrainCorrection", false);
         if (hadCeiling && state.contains("surfaceY") && Double.isFinite(currentY)
-                && state.getBoolean("up") && !state.getBoolean("down") && !player.isOnGround()
+                && state.getBooleanOr("up", false) && !state.getBooleanOr("down", false) && !player.onGround()
                 && hasPreviousY && !newlyLoweredTerrain
                 && previousY < previousCeiling - CEILING_POSITION_TOLERANCE
                 && currentY > previousY + 1.0E-4D
                 && currentY < previousCeiling - CEILING_POSITION_TOLERANCE) {
             double measuredAscent = currentY - previousY;
             double nativeSteadyAscent = creativeSteadyAscentSpeed(player.getAbilities().getFlyingSpeed());
-            state.putDouble("ascentSpeed", Math.max(state.getDouble("ascentSpeed"),
+            state.putDouble("ascentSpeed", Math.max(state.getDoubleOr("ascentSpeed", 0.0D),
                     Math.min(measuredAscent, nativeSteadyAscent)));
         }
 
         // Sample the support directly below the player. It follows terrain rather than the takeoff Y.
         double sampledSurface = findSurfaceBelow(player);
         if (Double.isFinite(sampledSurface)) state.putDouble("surfaceY", sampledSurface);
-        double surface = state.contains("surfaceY") ? state.getDouble("surfaceY") : findSurfaceBelow(player);
+        double surface = state.contains("surfaceY") ? state.getDoubleOr("surfaceY", 0.0D) : findSurfaceBelow(player);
         if (!Double.isFinite(surface)) {
             // Safety fallback: retain the last validated surface; if none exists, disable flight.
             stop(player, state);
             return;
         }
         double ceiling = altitudeCeiling(surface, equipped.item.maximumHeight());
-        boolean wasTerrainCorrection = state.getBoolean("terrainCorrection");
+        boolean wasTerrainCorrection = state.getBooleanOr("terrainCorrection", false);
         if (hadCeiling && ceiling < previousCeiling - 1.0E-4D && player.getY() > ceiling) {
             state.putBoolean("terrainCorrection", true);
             if (!wasTerrainCorrection)
@@ -190,30 +188,30 @@ public final class JetpackFlight {
             }
         }
         state.putDouble("ceiling", ceiling);
-        double synced = state.getDouble("syncedCeiling");
+        double synced = state.getDoubleOr("syncedCeiling", 0.0D);
         if (Math.abs(ceiling - synced) >= 1.0E-3D && player instanceof ServerPlayer serverPlayer) {
             state.putDouble("syncedCeiling", ceiling);
             JetpackNetwork.syncFlightState(serverPlayer, true, ceiling);
         }
 
         Vec3 motion = player.getDeltaMovement();
-        double ascentSpeed = state.getDouble("ascentSpeed");
+        double ascentSpeed = state.getDoubleOr("ascentSpeed", 0.0D);
         if (ascentSpeed <= 0.0D)
             ascentSpeed = creativeSteadyAscentSpeed(player.getAbilities().getFlyingSpeed());
         Vec3 constrained;
-        if (state.getBoolean("terrainCorrection") && player.getY() > ceiling) {
+        if (state.getBooleanOr("terrainCorrection", false) && player.getY() > ceiling) {
             double remainingHeight = player.getY() - ceiling;
             double correctionVelocity = smoothTerrainCorrectionVelocity(
-                    state.getDouble("terrainCorrectionVelocity"), ascentSpeed,
+                    state.getDoubleOr("terrainCorrectionVelocity", 0.0D), ascentSpeed,
                     remainingHeight, TERRAIN_CORRECTION_ACCELERATION);
             state.putDouble("terrainCorrectionVelocity", correctionVelocity);
             constrained = new Vec3(motion.x, correctionVelocity, motion.z);
         } else {
-            constrained = constrainFlightMotion(motion, state.getBoolean("down"), player.isOnGround(),
+            constrained = constrainFlightMotion(motion, state.getBooleanOr("down", false), player.onGround(),
                     player.getY(), ceiling, ascentSpeed);
         }
         if (!constrained.equals(motion)) player.setDeltaMovement(constrained);
-        if (!state.getBoolean("terrainCorrection")) enforceCeilingPosition(player, ceiling);
+        if (!state.getBooleanOr("terrainCorrection", false)) enforceCeilingPosition(player, ceiling);
         if (player instanceof ServerPlayer serverPlayer) {
             enforceServerCeilingPosition(serverPlayer, state, ceiling);
             state.putDouble("lastFlightY", serverPlayer.getY());
@@ -233,12 +231,12 @@ public final class JetpackFlight {
 
     /** Slow, energy-backed descent while the main flight toggle is off. */
     private static void tickControlledDescent(Player player, net.minecraft.nbt.CompoundTag state) {
-        if (!state.getBoolean("down") || player.isOnGround()) return;
+        if (!state.getBooleanOr("down", false) || player.onGround()) return;
         var pack = JetpackEquipment.get(player);
         if (!(pack.getItem() instanceof JetpackItem) || JetpackItem.energy(pack) <= 0) return;
         Vec3 motion = player.getDeltaMovement();
         Vec3 adjusted = controlledDescentMotion(motion, true, false,
-                state.getFloat("strafe"), state.getFloat("forward"), player.getYRot());
+                state.getFloatOr("strafe", 0.0F), state.getFloatOr("forward", 0.0F), player.getYRot());
         player.setDeltaMovement(adjusted);
         if (JetpackItem.consumeFlightTick(pack)) {
             JetpackEquipment.save(player, pack);
@@ -330,7 +328,7 @@ public final class JetpackFlight {
                                                        net.minecraft.nbt.CompoundTag state,
                                                        double ceiling) {
         double y = player.getY();
-        boolean gradualTerrainCorrection = state.getBoolean("terrainCorrection");
+        boolean gradualTerrainCorrection = state.getBooleanOr("terrainCorrection", false);
         // Terrain changes converge through vertical motion. A teleport here pauses
         // client movement while it acknowledges the position correction packet.
         if (gradualTerrainCorrection) return;
@@ -370,13 +368,13 @@ public final class JetpackFlight {
     }
 
     private static void syncThrustSound(Player player, net.minecraft.nbt.CompoundTag state, boolean playing) {
-        if (!(player instanceof ServerPlayer serverPlayer) || state.getBoolean("thrustSound") == playing) return;
+        if (!(player instanceof ServerPlayer serverPlayer) || state.getBooleanOr("thrustSound", false) == playing) return;
         state.putBoolean("thrustSound", playing);
         JetpackNetwork.syncThrustSound(serverPlayer, playing);
     }
 
     private static void emitThrusterParticles(ServerPlayer player) {
-        if (!(player.level instanceof ServerLevel level)) return;
+        ServerLevel level = player.level();
         double yaw = Math.toRadians(player.getYRot());
         // In the torso model coordinates each nozzle exits at x=+/-3.55, y=10.7, z=4.5 pixels.
         double localX = 3.55D / 16.0D;
@@ -401,25 +399,25 @@ public final class JetpackFlight {
     public static double findSurfaceBelow(Player player) {
         int x = Mth.floor(player.getX());
         int z = Mth.floor(player.getZ());
-        int startY = Math.min(Mth.floor(player.getY() + 1.0E-4D), player.level.getMaxBuildHeight() - 1);
-        int minY = Math.max(player.level.getMinBuildHeight(), startY - SURFACE_SEARCH_DEPTH);
+        int startY = Math.min(Mth.floor(player.getY() + 1.0E-4D), player.level().getMaxY());
+        int minY = Math.max(player.level().getMinY(), startY - SURFACE_SEARCH_DEPTH);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(x, startY, z);
-        if (!player.level.hasChunkAt(pos)) return Double.NaN;
+        if (!player.level().hasChunkAt(pos)) return Double.NaN;
         double localX = player.getX() - x;
         double localZ = player.getZ() - z;
         double feetY = player.getY() + 0.02D;
         for (int y = startY; y >= minY; y--) {
             pos.set(x, y, z);
-            BlockState block = player.level.getBlockState(pos);
-            var fluid = player.level.getFluidState(pos);
+            BlockState block = player.level().getBlockState(pos);
+            var fluid = player.level().getFluidState(pos);
             double highestTopInBlock = fluid.is(FluidTags.WATER)
-                    ? waterSurfaceBelowFeet(y, fluid.getHeight(player.level, pos), feetY)
+                    ? waterSurfaceBelowFeet(y, fluid.getHeight(player.level(), pos), feetY)
                     : Double.NEGATIVE_INFINITY;
             if (block.isAir() || block.is(BlockTags.LEAVES)) {
                 if (Double.isFinite(highestTopInBlock)) return highestTopInBlock;
                 continue;
             }
-            VoxelShape shape = block.getCollisionShape(player.level, pos);
+            VoxelShape shape = block.getCollisionShape(player.level(), pos);
             for (AABB box : shape.toAabbs()) {
                 if (localX + 1.0E-5D < box.minX || localX - 1.0E-5D > box.maxX
                         || localZ + 1.0E-5D < box.minZ || localZ - 1.0E-5D > box.maxZ) continue;
@@ -440,17 +438,19 @@ public final class JetpackFlight {
 
     private static net.minecraft.nbt.CompoundTag state(Player player) {
         var data = player.getPersistentData();
-        if (!data.contains(FLIGHT_KEY, net.minecraft.nbt.CompoundTag.TAG_COMPOUND))
-            data.put(FLIGHT_KEY, new net.minecraft.nbt.CompoundTag());
-        return data.getCompound(FLIGHT_KEY);
+        return data.getCompound(FLIGHT_KEY).orElseGet(() -> {
+            var flight = new net.minecraft.nbt.CompoundTag();
+            data.put(FLIGHT_KEY, flight);
+            return flight;
+        });
     }
 
     @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
         var original = event.getOriginal().getPersistentData();
         var target = event.getEntity().getPersistentData();
-        if (original.contains("jetpack_equipment", net.minecraft.nbt.CompoundTag.TAG_COMPOUND))
-            target.put("jetpack_equipment", original.getCompound("jetpack_equipment").copy());
+        original.getCompound("jetpack_equipment").ifPresent(equipment ->
+                target.put("jetpack_equipment", equipment.copy()));
         target.put(FLIGHT_KEY, new net.minecraft.nbt.CompoundTag());
     }
 
@@ -461,10 +461,9 @@ public final class JetpackFlight {
         syncThrustSound(event.getEntity(), state, false);
     }
 
-    @SubscribeEvent
-    public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        stop(event.getEntity(), state(event.getEntity()));
-        var state = state(event.getEntity());
+    public static void resetOnLogin(ServerPlayer player) {
+        var state = state(player);
+        stop(player, state);
         state.putBoolean("jumpPressed", false);
         state.putBoolean("up", false);
         state.putBoolean("down", false);

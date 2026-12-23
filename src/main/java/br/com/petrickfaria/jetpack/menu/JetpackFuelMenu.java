@@ -1,10 +1,9 @@
 package br.com.petrickfaria.jetpack.menu;
 
 import br.com.petrickfaria.jetpack.player.JetpackFueling;
-import br.com.petrickfaria.jetpack.player.JetpackEquipment;
 import br.com.petrickfaria.jetpack.item.JetpackItem;
 import br.com.petrickfaria.jetpack.registry.ModMenus;
-import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -12,7 +11,6 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.nbt.CompoundTag;
 import java.util.UUID;
 
 public final class JetpackFuelMenu extends AbstractContainerMenu {
@@ -31,8 +29,8 @@ public final class JetpackFuelMenu extends AbstractContainerMenu {
         this(id, inventory, jetpackId, ItemStack.EMPTY);
     }
 
-    public JetpackFuelMenu(int id, Inventory inventory, FriendlyByteBuf buf) {
-        this(id, inventory, buf.readUUID(), buf.readItem());
+    public JetpackFuelMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buf) {
+        this(id, inventory, buf.readUUID(), ItemStack.OPTIONAL_STREAM_CODEC.decode(buf));
     }
 
     private JetpackFuelMenu(int id, Inventory inventory, UUID jetpackId, ItemStack snapshot) {
@@ -56,11 +54,11 @@ public final class JetpackFuelMenu extends AbstractContainerMenu {
             @Override public void set(int value) { clientEnergy = value; }
         });
         this.addDataSlot(new DataSlot() {
-            @Override public int get() { return getHost().isEmpty() ? 0 : getHost().getOrCreateTag().getInt("JetpackBurnLeft"); }
+            @Override public int get() { return getHost().isEmpty() ? 0 : JetpackFueling.burnLeft(getHost()); }
             @Override public void set(int value) { clientBurnLeft = value; }
         });
         this.addDataSlot(new DataSlot() {
-            @Override public int get() { return getHost().isEmpty() ? 0 : getHost().getOrCreateTag().getInt("JetpackBurnTotal"); }
+            @Override public int get() { return getHost().isEmpty() ? 0 : JetpackFueling.burnTotal(getHost()); }
             @Override public void set(int value) { clientBurnTotal = value; }
         });
     }
@@ -71,9 +69,9 @@ public final class JetpackFuelMenu extends AbstractContainerMenu {
         return found.isEmpty() ? clientSnapshot : found;
     }
 
-    public int energy() { return playerInventory.player.level.isClientSide ? clientEnergy : JetpackItem.energy(getHost()); }
-    public int burnLeft() { return playerInventory.player.level.isClientSide ? clientBurnLeft : getHost().getOrCreateTag().getInt("JetpackBurnLeft"); }
-    public int burnTotal() { return playerInventory.player.level.isClientSide ? clientBurnTotal : getHost().getOrCreateTag().getInt("JetpackBurnTotal"); }
+    public int energy() { return playerInventory.player.level().isClientSide() ? clientEnergy : JetpackItem.energy(getHost()); }
+    public int burnLeft() { return playerInventory.player.level().isClientSide() ? clientBurnLeft : JetpackFueling.burnLeft(getHost()); }
+    public int burnTotal() { return playerInventory.player.level().isClientSide() ? clientBurnTotal : JetpackFueling.burnTotal(getHost()); }
     public UUID jetpackId() { return jetpackId; }
     public String materialName() {
         ItemStack host = getHost();
@@ -103,10 +101,8 @@ public final class JetpackFuelMenu extends AbstractContainerMenu {
     private static final class FuelSlotContainer implements Container {
         private final Player player;
         private final UUID id;
-        // A menu slot is synchronized via vanilla SetSlot packets. The client must
-        // retain that synchronized stack: the server-side jetpack NBT is not a
-        // reliable source for rendering the fuel slot on the client.
-        private ItemStack clientFuel = ItemStack.EMPTY;
+        private ItemStack fuel = ItemStack.EMPTY;
+        private ItemStack lastPersisted = ItemStack.EMPTY;
 
         FuelSlotContainer(Player player, UUID id) { this.player = player; this.id = id; }
         private ItemStack host() { return JetpackFueling.findHost(player, id); }
@@ -114,7 +110,16 @@ public final class JetpackFuelMenu extends AbstractContainerMenu {
         @Override public boolean isEmpty() { return getItem(0).isEmpty(); }
         @Override public ItemStack getItem(int slot) {
             if (slot != 0) return ItemStack.EMPTY;
-            return player.level.isClientSide ? clientFuel : JetpackFueling.getFuel(host());
+            if (!player.level().isClientSide()) {
+                ItemStack saved = JetpackFueling.getFuel(host(), player.registryAccess());
+                // Vanilla also modifies the stack returned by getItem in place.
+                // Replace it only if the fuel tick has updated the backing item.
+                if (!ItemStack.matches(saved, lastPersisted)) {
+                    fuel = saved;
+                    lastPersisted = saved.copy();
+                }
+            }
+            return fuel;
         }
         @Override public ItemStack removeItem(int slot, int amount) {
             ItemStack fuel = getItem(slot);
@@ -130,18 +135,18 @@ public final class JetpackFuelMenu extends AbstractContainerMenu {
         }
         @Override public void setItem(int slot, ItemStack stack) {
             if (slot != 0) return;
-            if (player.level.isClientSide) {
-                // SetSlot updates go here, so the coal icon and stack count remain visible.
-                clientFuel = stack.copy();
-            } else {
-                // The server alone persists fuel and consumes coal for charging.
-                JetpackFueling.setFuel(player, id, stack);
-            }
+            getItem(0);
+            fuel = stack.copy();
+            persistChanges();
         }
         @Override public void setChanged() {
-            if (!player.level.isClientSide) {
-                player.getInventory().setChanged();
-                if (player.containerMenu != null) player.containerMenu.broadcastChanges();
+            getItem(0);
+            persistChanges();
+        }
+        private void persistChanges() {
+            if (!player.level().isClientSide() && !ItemStack.matches(fuel, lastPersisted)) {
+                JetpackFueling.setFuel(player, id, fuel);
+                lastPersisted = fuel.copy();
             }
         }
         @Override public boolean stillValid(Player player) { return this.player == player && !host().isEmpty(); }

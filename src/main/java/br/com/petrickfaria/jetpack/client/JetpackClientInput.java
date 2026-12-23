@@ -5,15 +5,17 @@ import br.com.petrickfaria.jetpack.network.JetpackNetwork;
 import br.com.petrickfaria.jetpack.player.JetpackFlight;
 import br.com.petrickfaria.jetpack.item.JetpackItem;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.player.Input;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.MovementInputUpdateEvent;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
-@Mod.EventBusSubscriber(modid = JetpackMod.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = JetpackMod.MOD_ID, value = Dist.CLIENT)
 public final class JetpackClientInput {
     private static boolean previousJump, lastUp, lastDown, previousFlightActive;
     private static float lastStrafe, lastForward;
@@ -29,7 +31,7 @@ public final class JetpackClientInput {
         if (mc.player == null || event.getEntity() != mc.player) return;
         var flight = JetpackClientState.getFlight(mc.player.getId());
         if (!flight.active() || !JetpackFlight.shouldSuppressAscent(
-                event.getInput().jumping, mc.player.getY(), flight.ceiling())) return;
+                event.getInput().keyPresses.jump(), mc.player.getY(), flight.ceiling())) return;
 
         // Stop the vanilla jump input before travel applies it. If this is the last
         // sub-step to the cap, align once to the exact boundary (at most 0.2 blocks).
@@ -38,12 +40,13 @@ public final class JetpackClientInput {
             Vec3 motion = mc.player.getDeltaMovement();
             if (motion.y > 0.0D) mc.player.setDeltaMovement(motion.x, 0.0D, motion.z);
         }
-        event.getInput().jumping = false;
+        Input keys = event.getInput().keyPresses;
+        event.getInput().keyPresses = new Input(keys.forward(), keys.backward(), keys.left(), keys.right(),
+                false, keys.shift(), keys.sprint());
     }
 
     @SubscribeEvent
-    public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
+    public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) {
             previousJump = false; lastUp = false; lastDown = false; lastStrafe = 0.0F; lastForward = 0.0F;
@@ -52,7 +55,7 @@ public final class JetpackClientInput {
         }
         if (mc.screen != null) {
             if (lastUp || lastDown || lastStrafe != 0.0F || lastForward != 0.0F)
-                JetpackNetwork.CHANNEL.sendToServer(new JetpackNetwork.FlightInput(false, false, false, 0.0F, 0.0F));
+                ClientPacketDistributor.sendToServer(new JetpackNetwork.FlightInput(false, false, false, 0.0F, 0.0F));
             previousJump = false; lastUp = false; lastDown = false; lastStrafe = 0.0F; lastForward = 0.0F;
             lastFlightY = mc.player.getY();
             return;
@@ -69,13 +72,13 @@ public final class JetpackClientInput {
             else previousJumpAt = now;
         }
         if (toggle || up != lastUp || down != lastDown || strafe != lastStrafe || forward != lastForward)
-            JetpackNetwork.CHANNEL.sendToServer(new JetpackNetwork.FlightInput(toggle, up, down, strafe, forward));
+            ClientPacketDistributor.sendToServer(new JetpackNetwork.FlightInput(toggle, up, down, strafe, forward));
 
         var flight = JetpackClientState.getFlight(mc.player.getId());
         if (flight.active()) {
             double y = mc.player.getY();
             if (previousFlightActive && Double.isFinite(lastFlightY) && up && !down
-                    && !mc.player.isOnGround()
+                    && !mc.player.onGround()
                     && lastFlightY < flight.ceiling() - JetpackFlight.CEILING_POSITION_TOLERANCE
                     && y > lastFlightY + 1.0E-4D
                     && y < flight.ceiling() - JetpackFlight.CEILING_POSITION_TOLERANCE) {
@@ -99,7 +102,7 @@ public final class JetpackClientInput {
                         ascentSpeed, y - flight.ceiling(), JetpackFlight.TERRAIN_CORRECTION_ACCELERATION);
                 constrained = new Vec3(motion.x, terrainVelocity, motion.z);
             } else {
-                constrained = JetpackFlight.constrainFlightMotion(motion, down, mc.player.isOnGround(),
+                constrained = JetpackFlight.constrainFlightMotion(motion, down, mc.player.onGround(),
                         y, flight.ceiling(), ascentSpeed);
             }
             if (!constrained.equals(motion)) mc.player.setDeltaMovement(constrained);
@@ -115,7 +118,7 @@ public final class JetpackClientInput {
         }
         if (!flight.active() && down && !mc.player.isCreative() && !mc.player.isSpectator()) {
             var pack = JetpackClientState.getEquipment(mc.player.getId());
-            if (pack.getItem() instanceof JetpackItem && JetpackItem.energy(pack) > 0 && !mc.player.isOnGround()) {
+            if (pack.getItem() instanceof JetpackItem && JetpackItem.energy(pack) > 0 && !mc.player.onGround()) {
                 Vec3 motion = mc.player.getDeltaMovement();
                 Vec3 adjusted = JetpackFlight.controlledDescentMotion(motion, true, false,
                         strafe, forward, mc.player.getYRot());

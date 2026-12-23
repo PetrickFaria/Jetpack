@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GRG",
+    "GIG",
+    "RBR"
+  ],
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "R": "minecraft:redstone_block",
+    "I": "jetpack:jetpack_iron",
+    "B": "minecraft:gold_block"
+  },
+  "result": {
+    "count": 1,
+    "id": "jetpack:jetpack_gold"
+  }
+}

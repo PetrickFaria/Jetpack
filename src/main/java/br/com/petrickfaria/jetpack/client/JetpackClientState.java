@@ -4,9 +4,18 @@ import net.minecraft.client.Minecraft;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.world.item.ItemStack;
+import br.com.petrickfaria.jetpack.network.JetpackNetwork;
 
 /** Client-side snapshots received from the server for the local player and tracked players. */
+@net.neoforged.fml.common.EventBusSubscriber(modid = "jetpack", value = net.neoforged.api.distmarker.Dist.CLIENT)
 public final class JetpackClientState {
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void registerPayloads(net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent event) {
+        event.register(JetpackNetwork.EquipmentState.TYPE, (payload, context) -> setEquipment(payload.entityId(), payload.stack()));
+        event.register(JetpackNetwork.FlightState.TYPE, (payload, context) -> setFlight(payload.entityId(), payload.active(), payload.ceiling()));
+        event.register(JetpackNetwork.ThrustSoundState.TYPE, (payload, context) -> JetpackClientSounds.setThrust(payload.entityId(), payload.playing()));
+    }
+
     private static final Map<Integer, ItemStack> EQUIPMENT = new HashMap<>();
     private static final Map<Integer, FlightState> FLIGHT = new HashMap<>();
 

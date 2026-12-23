@@ -5,27 +5,36 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.level.Level;
-import br.com.petrickfaria.jetpack.player.JetpackEquipment;
-import br.com.petrickfaria.jetpack.menu.JetpackFuelMenu;
-import net.minecraftforge.common.capabilities.Capability;
-import net.minecraftforge.common.capabilities.ICapabilityProvider;
-import net.minecraftforge.common.util.INBTSerializable;
-import net.minecraftforge.energy.CapabilityEnergy;
-import net.minecraftforge.energy.IEnergyStorage;
-import net.minecraftforge.common.util.LazyOptional;
-import net.minecraft.core.Direction;
-import javax.annotation.Nullable;
 import java.util.UUID;
-import net.minecraft.network.chat.Component;
+import br.com.petrickfaria.jetpack.network.JetpackNetwork;
+import br.com.petrickfaria.jetpack.registry.ModItems;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.component.CustomData;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
+import net.neoforged.neoforge.transfer.access.ItemAccess;
+import net.neoforged.neoforge.transfer.energy.ItemAccessEnergyHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.minecraft.core.component.DataComponentType;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraft.core.registries.Registries;
+import com.mojang.serialization.Codec;
+import net.minecraft.network.codec.ByteBufCodecs;
+import java.util.function.Supplier;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkHooks;
-import net.minecraft.world.SimpleMenuProvider;
 
 /** Ten minutes per full charge, with fractional flight drain carried across ticks. */
 public class JetpackItem extends Item {
     public static final int CAPACITY = 6000;
+    public static final DeferredRegister<DataComponentType<?>> COMPONENTS =
+            DeferredRegister.create(Registries.DATA_COMPONENT_TYPE, "jetpack");
+    private static final Supplier<DataComponentType<Integer>> ENERGY = COMPONENTS.register("energy",
+            () -> DataComponentType.<Integer>builder().persistent(Codec.intRange(0, CAPACITY))
+                    .networkSynchronized(ByteBufCodecs.VAR_INT).build());
     public static final int COAL_ENERGY = CAPACITY / 20;
     public static final String INSTANCE_ID = "JetpackInstance";
     private static final String FLIGHT_DRAIN_REMAINDER = "JetpackFlightDrainRemainder";
@@ -43,38 +52,59 @@ public class JetpackItem extends Item {
     public String materialName() { return materialName; }
 
     @Override
-    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
-        ItemStack held = player.getItemInHand(hand);
-        if (!level.isClientSide && player instanceof ServerPlayer serverPlayer) {
-            UUID id = getOrCreateInstanceId(held);
-            NetworkHooks.openScreen(serverPlayer, new SimpleMenuProvider(
-                    (containerId, inventory, user) -> new JetpackFuelMenu(containerId, inventory, id),
-                    Component.literal("Abastecer Jetpack")), buf -> { buf.writeUUID(id); buf.writeItem(held); });
+    public InteractionResult use(Level level, Player player, InteractionHand hand) {
+        if (player instanceof ServerPlayer serverPlayer) {
+            ItemStack held = player.getItemInHand(hand);
+            JetpackNetwork.openFuelMenu(serverPlayer, getOrCreateInstanceId(held), held);
         }
-        return InteractionResultHolder.sidedSuccess(held, level.isClientSide);
+        return InteractionResult.SUCCESS;
+    }
+
+    public static CompoundTag data(ItemStack stack) {
+        return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+    }
+
+    public static UUID instanceId(CompoundTag tag) {
+        return tag.read(INSTANCE_ID, UUIDUtil.CODEC).orElse(null);
     }
 
     public static UUID getOrCreateInstanceId(ItemStack stack) {
-        CompoundTag tag = stack.getOrCreateTag();
-        if (!tag.hasUUID(INSTANCE_ID)) tag.putUUID(INSTANCE_ID, UUID.randomUUID());
-        return tag.getUUID(INSTANCE_ID);
+        UUID existing = instanceId(data(stack));
+        if (existing != null) return existing;
+        UUID id = UUID.randomUUID();
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.store(INSTANCE_ID, UUIDUtil.CODEC, id));
+        return id;
     }
 
-    @Override
-    public ICapabilityProvider initCapabilities(ItemStack stack, @Nullable CompoundTag nbt) {
-        return new EnergyProvider(stack);
+    public static void registerCapabilities(RegisterCapabilitiesEvent event) {
+        ModItems.ITEMS.getEntries().forEach(item -> event.registerItem(Capabilities.Energy.ITEM,
+                (stack, access) -> new PackEnergy(access), item.get()));
     }
 
     public static int energy(ItemStack stack) {
-        return stack.getCapability(CapabilityEnergy.ENERGY).map(IEnergyStorage::getEnergyStored).orElse(0);
+        return stack.getItem() instanceof JetpackItem ? stack.getOrDefault(ENERGY.get(), storedEnergy(data(stack))) : 0;
+    }
+
+    private static int storedEnergy(CompoundTag tag) {
+        return Math.clamp(tag.getIntOr("EnergyRedstonica", 0), 0, CAPACITY);
     }
 
     public static int receive(ItemStack stack, int amount, boolean simulate) {
-        return stack.getCapability(CapabilityEnergy.ENERGY).map(e -> e.receiveEnergy(amount, simulate)).orElse(0);
+        return transfer(stack, amount, simulate, true);
     }
 
     public static int consume(ItemStack stack, int amount, boolean simulate) {
-        return stack.getCapability(CapabilityEnergy.ENERGY).map(e -> e.extractEnergy(amount, simulate)).orElse(0);
+        return transfer(stack, amount, simulate, false);
+    }
+
+    private static int transfer(ItemStack stack, int amount, boolean simulate, boolean insert) {
+        if (!(stack.getItem() instanceof JetpackItem) || amount <= 0) return 0;
+        var storage = new PackEnergy(ItemAccess.forStack(stack));
+        try (var transaction = Transaction.openRoot()) {
+            int moved = insert ? storage.insert(amount, transaction) : storage.extract(amount, transaction);
+            if (!simulate) transaction.commit();
+            return moved;
+        }
     }
 
     /**
@@ -83,46 +113,31 @@ public class JetpackItem extends Item {
      */
     public static boolean consumeFlightTick(ItemStack stack) {
         if (!(stack.getItem() instanceof JetpackItem) || energy(stack) <= 0) return false;
-        CompoundTag tag = stack.getOrCreateTag();
+        CompoundTag tag = data(stack);
         int remainder = tag.contains(FLIGHT_DRAIN_REMAINDER_V2)
-                ? tag.getInt(FLIGHT_DRAIN_REMAINDER_V2)
-                : JetpackEnergyDrain.fromLegacyRemainder(tag.getInt(FLIGHT_DRAIN_REMAINDER));
+                ? tag.getIntOr(FLIGHT_DRAIN_REMAINDER_V2, 0)
+                : JetpackEnergyDrain.fromLegacyRemainder(tag.getIntOr(FLIGHT_DRAIN_REMAINDER, 0));
         JetpackEnergyDrain.Step step = JetpackEnergyDrain.nextStep(remainder);
         if (step.energyToConsume() > 0 && consume(stack, step.energyToConsume(), false) != step.energyToConsume())
             return false;
-        tag.putInt(FLIGHT_DRAIN_REMAINDER_V2, step.remainder());
-        tag.remove(FLIGHT_DRAIN_REMAINDER);
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, updated -> {
+            updated.putInt(FLIGHT_DRAIN_REMAINDER_V2, step.remainder());
+            updated.remove(FLIGHT_DRAIN_REMAINDER);
+        });
         return true;
     }
 
-    private static final class EnergyProvider implements ICapabilityProvider, INBTSerializable<CompoundTag> {
-        private final ItemStack stack;
-        private final IEnergyStorage storage = new IEnergyStorage() {
-            @Override public int receiveEnergy(int maxReceive, boolean simulate) {
-                if (maxReceive <= 0) return 0;
-                int accepted = Math.min(maxReceive, CAPACITY - getEnergyStored());
-                if (!simulate && accepted > 0) stack.getOrCreateTag().putInt("EnergyRedstonica", getEnergyStored() + accepted);
-                return accepted;
-            }
-            @Override public int extractEnergy(int maxExtract, boolean simulate) {
-                if (maxExtract <= 0) return 0;
-                int extracted = Math.min(maxExtract, getEnergyStored());
-                if (!simulate && extracted > 0) stack.getOrCreateTag().putInt("EnergyRedstonica", getEnergyStored() - extracted);
-                return extracted;
-            }
-            @Override public int getEnergyStored() {
-                return Math.max(0, Math.min(CAPACITY, stack.getOrCreateTag().getInt("EnergyRedstonica")));
-            }
-            @Override public int getMaxEnergyStored() { return CAPACITY; }
-            @Override public boolean canExtract() { return true; }
-            @Override public boolean canReceive() { return true; }
-        };
-        private final LazyOptional<IEnergyStorage> energy = LazyOptional.of(() -> storage);
-        EnergyProvider(ItemStack stack) { this.stack = stack; }
-        @Override public <T> LazyOptional<T> getCapability(Capability<T> capability, @Nullable Direction side) {
-            return capability == CapabilityEnergy.ENERGY ? energy.cast() : LazyOptional.empty();
+    private static final class PackEnergy extends ItemAccessEnergyHandler {
+        private PackEnergy(ItemAccess access) {
+            super(access, ENERGY.get(), CAPACITY, CAPACITY, CAPACITY);
         }
-        @Override public CompoundTag serializeNBT() { CompoundTag tag = new CompoundTag(); tag.putInt("EnergyRedstonica", storage.getEnergyStored()); return tag; }
-        @Override public void deserializeNBT(CompoundTag tag) { stack.getOrCreateTag().putInt("EnergyRedstonica", tag.getInt("EnergyRedstonica")); }
+
+        @Override
+        protected int getAmountFrom(ItemResource resource) {
+            return resource.is(validItem)
+                    ? resource.getOrDefault(ENERGY.get(), storedEnergy(
+                            resource.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag())) : 0;
+        }
+
     }
 }

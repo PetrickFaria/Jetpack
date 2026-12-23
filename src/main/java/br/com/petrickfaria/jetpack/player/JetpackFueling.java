@@ -7,19 +7,22 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.common.ForgeHooks;
-import net.minecraftforge.registries.ForgeRegistries;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.InteractionHand;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
 /** Server-owned furnace-style ER charging state, saved on the jetpack item itself. */
-@Mod.EventBusSubscriber(modid = JetpackMod.MOD_ID)
+@EventBusSubscriber(modid = JetpackMod.MOD_ID)
 public final class JetpackFueling {
     private static final String FUEL_TAG = "JetpackFuel";
     private static final String BURN_LEFT = "JetpackBurnLeft";
@@ -64,40 +67,48 @@ public final class JetpackFueling {
 
     public static boolean isFuel(ItemStack stack) {
         if (stack.isEmpty()) return false;
-        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         return isAllowedFuelId(id);
     }
 
-    public static boolean isAllowedFuelId(ResourceLocation id) {
+    public static boolean isAllowedFuelId(Identifier id) {
         return id != null && "minecraft".equals(id.getNamespace())
                 && ("coal".equals(id.getPath()) || "charcoal".equals(id.getPath()));
     }
 
-    public static ItemStack getFuel(ItemStack jetpack) {
-        CompoundTag tag = jetpack.getTag();
-        return tag != null && tag.contains(FUEL_TAG, CompoundTag.TAG_COMPOUND)
-                ? ItemStack.of(tag.getCompound(FUEL_TAG)) : ItemStack.EMPTY;
+    public static ItemStack getFuel(ItemStack jetpack, HolderLookup.Provider registries) {
+        return JetpackEquipment.readStack(JetpackItem.data(jetpack), FUEL_TAG, registries);
+    }
+
+    public static int burnLeft(ItemStack jetpack) {
+        return JetpackItem.data(jetpack).getIntOr(BURN_LEFT, 0);
+    }
+
+    public static int burnTotal(ItemStack jetpack) {
+        return JetpackItem.data(jetpack).getIntOr(BURN_TOTAL, 0);
+    }
+
+    private static void writeFuel(CompoundTag tag, ItemStack fuel, HolderLookup.Provider registries) {
+        if (fuel.isEmpty()) tag.remove(FUEL_TAG);
+        else JetpackEquipment.writeStack(tag, FUEL_TAG, fuel, registries);
     }
 
     public static void setFuel(Player player, UUID id, ItemStack fuel) {
         if (!fuel.isEmpty() && !isFuel(fuel)) return;
         ItemStack host = findHost(player, id);
         if (host.isEmpty()) return;
-        CompoundTag tag = host.getOrCreateTag();
-        if (fuel.isEmpty()) tag.remove(FUEL_TAG);
-        else {
-            ItemStack one = fuel.copy();
-            one.setCount(Math.min(one.getCount(), one.getMaxStackSize()));
-            tag.put(FUEL_TAG, one.save(new CompoundTag()));
-        }
+        ItemStack stored = fuel.copyWithCount(Math.min(fuel.getCount(), fuel.getMaxStackSize()));
+        CustomData.update(DataComponents.CUSTOM_DATA, host,
+                tag -> writeFuel(tag, stored, player.registryAccess()));
         saveHost(player, id, host);
     }
 
     public static ItemStack findHost(Player player, UUID id) {
         ItemStack equipped = JetpackEquipment.get(player);
         if (matches(equipped, id)) return equipped;
-        for (ItemStack stack : player.getInventory().items) if (matches(stack, id)) return stack;
-        for (ItemStack stack : player.getInventory().offhand) if (matches(stack, id)) return stack;
+        for (ItemStack stack : player.getInventory().getNonEquipmentItems()) if (matches(stack, id)) return stack;
+        ItemStack offhand = player.getOffhandItem();
+        if (matches(offhand, id)) return offhand;
         return ItemStack.EMPTY;
     }
 
@@ -108,64 +119,59 @@ public final class JetpackFueling {
             player.getInventory().setChanged();
             return;
         }
-        for (int i = 0; i < player.getInventory().items.size(); i++) {
-            if (matches(player.getInventory().items.get(i), id)) {
+        for (int i = 0; i < player.getInventory().getNonEquipmentItems().size(); i++) {
+            if (matches(player.getInventory().getNonEquipmentItems().get(i), id)) {
                 player.getInventory().setItem(i, host);
                 player.getInventory().setChanged();
                 return;
             }
         }
-        for (int i = 0; i < player.getInventory().offhand.size(); i++) {
-            if (matches(player.getInventory().offhand.get(i), id)) {
-                player.getInventory().offhand.set(i, host);
-                player.getInventory().setChanged();
-                return;
-            }
+        if (matches(player.getOffhandItem(), id)) {
+            player.setItemInHand(InteractionHand.OFF_HAND, host);
+            player.getInventory().setChanged();
         }
     }
 
     private static boolean matches(ItemStack stack, UUID id) {
-        return !stack.isEmpty() && stack.getItem() instanceof JetpackItem
-                && stack.hasTag() && stack.getTag().hasUUID(JetpackItem.INSTANCE_ID)
-                && id.equals(stack.getTag().getUUID(JetpackItem.INSTANCE_ID));
+        return stack.getItem() instanceof JetpackItem && id.equals(JetpackItem.instanceId(JetpackItem.data(stack)));
     }
 
     @SubscribeEvent
-    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
-        if (event.phase != TickEvent.Phase.START || event.side.isClient() || !(event.player instanceof ServerPlayer)) return;
-        Player player = event.player;
+    public static void onPlayerTick(PlayerTickEvent.Pre event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
         Set<UUID> seen = new HashSet<>();
         ItemStack equipped = JetpackEquipment.get(player);
-        if (!equipped.isEmpty() && hasFuelState(equipped)) tickHost(player, equipped, seen);
-        for (ItemStack stack : player.getInventory().items) if (hasFuelState(stack)) tickHost(player, stack, seen);
-        for (ItemStack stack : player.getInventory().offhand) if (hasFuelState(stack)) tickHost(player, stack, seen);
+        if (!equipped.isEmpty() && hasFuelState(equipped)) tickHost(player, equipped, seen, true);
+        for (ItemStack stack : player.getInventory().getNonEquipmentItems()) if (hasFuelState(stack)) tickHost(player, stack, seen, false);
+        ItemStack offhand = player.getOffhandItem();
+        if (hasFuelState(offhand)) tickHost(player, offhand, seen, false);
     }
 
     private static boolean hasFuelState(ItemStack stack) {
-        return stack.getItem() instanceof JetpackItem && stack.hasTag()
-                && (stack.getTag().contains(FUEL_TAG) || stack.getTag().contains(BURN_LEFT));
+        if (!(stack.getItem() instanceof JetpackItem)) return false;
+        CompoundTag tag = JetpackItem.data(stack);
+        return tag.contains(FUEL_TAG) || tag.contains(BURN_LEFT);
     }
 
-    private static void tickHost(Player player, ItemStack host, Set<UUID> seen) {
-        CompoundTag tag = host.getOrCreateTag();
-        UUID id = tag.hasUUID(JetpackItem.INSTANCE_ID) ? tag.getUUID(JetpackItem.INSTANCE_ID) : null;
+    private static void tickHost(ServerPlayer player, ItemStack host, Set<UUID> seen, boolean equipped) {
+        CompoundTag tag = JetpackItem.data(host);
+        UUID id = JetpackItem.instanceId(tag);
         if (id != null && !seen.add(id)) return;
         if (JetpackItem.energy(host) >= JetpackItem.CAPACITY) return;
 
-        int left = tag.getInt(BURN_LEFT);
-        int total = tag.getInt(BURN_TOTAL);
+        int left = tag.getIntOr(BURN_LEFT, 0);
+        int total = tag.getIntOr(BURN_TOTAL, 0);
         if (left <= 0 || total <= 0 || left > total) {
             // Keep a stack of fuel in the jetpack's slot storage while the pack is
             // charged. One item is moved into the burn state only when the charge
             // has fallen to the 95% refill point.
             if (!mayConsumeNextFuel(JetpackItem.energy(host))) return;
-            ItemStack fuel = getFuel(host);
+            ItemStack fuel = getFuel(host, player.registryAccess());
             if (!isFuel(fuel)) return;
-            int burnTicks = ForgeHooks.getBurnTime(fuel, RecipeType.SMELTING);
+            int burnTicks = fuel.getBurnTime(RecipeType.SMELTING, player.level().fuelValues());
             if (burnTicks <= 0) return;
             fuel.shrink(1);
-            if (fuel.isEmpty()) tag.remove(FUEL_TAG);
-            else tag.put(FUEL_TAG, fuel.save(new CompoundTag()));
+            writeFuel(tag, fuel, player.registryAccess());
             left = total = burnTicks;
         }
 
@@ -173,7 +179,7 @@ public final class JetpackFueling {
         // oversized cached BURN_VALUE on legacy item NBT: 1600 coal burn ticks = 300 FE.
         double budget = energyForBurnTicks(total);
         int consumedBurnTicks = Math.min(BURN_TICKS_PER_GAME_TICK, left);
-        double fraction = accumulatedCreditForGameTick(total, left, tag.getDouble(BURN_FRACTION));
+        double fraction = accumulatedCreditForGameTick(total, left, tag.getDoubleOr(BURN_FRACTION, 0.0D));
         int whole = (int) fraction;
         if (whole > 0) {
             int received = JetpackItem.receive(host, whole, false);
@@ -185,13 +191,10 @@ public final class JetpackFueling {
         tag.putDouble(BURN_VALUE, budget);
         tag.putDouble(BURN_FRACTION, fraction);
 
-        if (id != null) saveHost(player, id, host);
-        else if (JetpackEquipment.get(player).getItem() instanceof JetpackItem && host == equippedHost(player))
-            JetpackEquipment.save(player, host);
+        host.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        if (equipped) JetpackEquipment.save(player, host);
         else player.getInventory().setChanged();
     }
-
-    private static ItemStack equippedHost(Player player) { return JetpackEquipment.get(player); }
 
     private JetpackFueling() {}
 }

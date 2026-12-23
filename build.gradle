@@ -1,58 +1,42 @@
 plugins {
-    id 'eclipse'
-    id 'maven-publish'
-    id 'net.minecraftforge.gradle' version '[5.1,6.0)'
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.151'
 }
 
 group = 'br.com.petrickfaria.jetpack'
-version = '0.1.0'
-archivesBaseName = 'jetpack'
+version = '0.2.0'
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+base { archivesName = 'jetpack' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
-minecraft {
-    mappings channel: 'official', version: '1.19.2'
+neoForge {
+    version = '21.11.48'
+    addModdingDependenciesTo sourceSets.test
     runs {
-        configureEach {
-            workingDirectory project.file('run')
-            property 'forge.logging.markers', 'REGISTRIES'
-            property 'forge.logging.console.level', 'debug'
-            mods { jetpack { source sourceSets.main } }
+        client { client() }
+        server {
+            server()
+            programArgument '--nogui'
         }
-        client {}
-        server { args '--nogui' }
+    }
+    mods {
+        jetpack { sourceSet sourceSets.main }
     }
 }
 
-repositories {
-    maven { url = 'https://maven.minecraftforge.net/' }
-    mavenCentral()
-}
+repositories { mavenCentral() }
 dependencies {
-    minecraft 'net.minecraftforge:forge:1.19.2-43.5.0'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.9.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
-
 test { useJUnitPlatform() }
 
-jar {
-    manifest {
-        attributes([
-            'Specification-Title': 'jetpack',
-            'Specification-Vendor': 'PetrickFaria',
-            'Specification-Version': '1',
-            'Implementation-Title': project.name,
-            'Implementation-Version': project.jar.archiveVersion,
-            'Implementation-Vendor': 'PetrickFaria',
-            'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
-        ])
-    }
+tasks.named('jar', Jar) {
+    manifest.attributes('Implementation-Version': project.version)
 }
 
-jar.finalizedBy('reobfJar')
-
 tasks.register('verifyModJarAssets') {
-    dependsOn processResources, reobfJar
+    dependsOn processResources, jar
     doLast {
         // Verify source resources, Gradle's processed output, and the exact distributable JAR.
         def jarFile = tasks.jar.archiveFile.get().asFile
@@ -86,18 +70,22 @@ tasks.register('verifyModJarAssets') {
                 if (!file.isFile()) throw new GradleException("Resource processing omitted: ${file}")
             }
             def packMeta = new groovy.json.JsonSlurper().parse(archive.getInputStream(packMetaEntry))
-            if (packMeta.pack?.pack_format != 9) {
-                throw new GradleException('Invalid pack.mcmeta: Minecraft 1.19.2 resource pack_format must be 9')
+            // NeoForge uses each current format when a mod's shared pack omits format bounds.
+            if (!packMeta.pack?.description || ['min_format', 'max_format', 'supported_formats', 'pack_format']
+                    .any { packMeta.pack.containsKey(it) }) {
+                throw new GradleException('Expected shared NeoForge metadata for both resources and recipes')
             }
 
             tiers.each { tier ->
                 def stem = "jetpack_${tier}"
+                def definitionPath = "assets/jetpack/items/${stem}.json"
+                def recipePath = "data/jetpack/recipe/${stem}.json"
                 def modelPath = "assets/jetpack/models/item/${stem}.json"
                 def handModelPath = "assets/jetpack/models/item/${stem}_hand.json"
                 def texturePath = "assets/jetpack/textures/item/${stem}.png"
-                def entityTexturePath = "assets/jetpack/textures/entity/${stem}.png"
+                def handTexturePath = "assets/jetpack/textures/item/${stem}_hand.png"
                 def backAtlasPath = "assets/jetpack/textures/entity/back/${stem}.png"
-                [modelPath, handModelPath, texturePath, entityTexturePath, backAtlasPath].each { resourcePath ->
+                [definitionPath, recipePath, modelPath, handModelPath, texturePath, handTexturePath, backAtlasPath].each { resourcePath ->
                     if (!new File(sourceResources, resourcePath).isFile()) {
                         throw new GradleException("Missing source resource: ${resourcePath}")
                     }
@@ -109,28 +97,42 @@ tasks.register('verifyModJarAssets') {
                 def modelEntry = archive.getEntry(modelPath)
                 def handModelEntry = archive.getEntry(handModelPath)
                 def textureEntry = archive.getEntry(texturePath)
-                def entityTextureEntry = archive.getEntry(entityTexturePath)
+                def handTextureEntry = archive.getEntry(handTexturePath)
                 def backAtlasEntry = archive.getEntry(backAtlasPath)
                 if (modelEntry == null) throw new GradleException("Missing model in JAR: ${modelPath}")
                 if (handModelEntry == null) throw new GradleException("Missing hand model in JAR: ${handModelPath}")
                 if (textureEntry == null) throw new GradleException("Missing texture in JAR: ${texturePath}")
-                if (entityTextureEntry == null) throw new GradleException("Missing hand texture in JAR: ${entityTexturePath}")
+                if (handTextureEntry == null) throw new GradleException("Missing hand texture in JAR: ${handTexturePath}")
                 if (backAtlasEntry == null) throw new GradleException("Missing back UV atlas in JAR: ${backAtlasPath}")
 
                 def model = new groovy.json.JsonSlurper().parse(archive.getInputStream(modelEntry))
                 def expectedTexture = "jetpack:item/${stem}"
-                if (model.loader != 'forge:separate_transforms' || model.base?.parent != 'minecraft:item/generated'
-                        || model.base?.textures?.layer0 != expectedTexture) {
-                    throw new GradleException("Invalid separated item model or inventory icon reference in ${modelPath}")
+                if (model.parent != 'minecraft:item/generated' || model.gui_light != 'front'
+                        || model.textures?.layer0 != expectedTexture) {
+                    throw new GradleException("Invalid inventory icon reference in ${modelPath}")
+                }
+                def definitionEntry = archive.getEntry(definitionPath)
+                def recipeEntry = archive.getEntry(recipePath)
+                if (definitionEntry == null || recipeEntry == null) {
+                    throw new GradleException("Missing item definition or recipe for ${stem}")
+                }
+                def select = new groovy.json.JsonSlurper().parse(archive.getInputStream(definitionEntry)).model
+                if (select.type != 'minecraft:select' || select.property != 'minecraft:display_context'
+                        || select.fallback?.model != "jetpack:item/${stem}") {
+                    throw new GradleException("Invalid display context selection in ${definitionPath}")
                 }
                 perspectives.each { perspective ->
-                    if (model.perspectives?.get(perspective)?.parent != "jetpack:item/${stem}_hand") {
-                        throw new GradleException("${modelPath} does not select the approved hand model for ${perspective}")
+                    if (select.cases.find { it.when.contains(perspective) }?.model?.model != "jetpack:item/${stem}_hand") {
+                        throw new GradleException("${definitionPath} does not select the hand model for ${perspective}")
                     }
+                }
+                def recipe = new groovy.json.JsonSlurper().parse(archive.getInputStream(recipeEntry))
+                if (recipe.type != 'minecraft:crafting_shaped' || recipe.result?.id != "jetpack:${stem}") {
+                    throw new GradleException("Invalid crafting recipe in ${recipePath}")
                 }
                 def handModel = new groovy.json.JsonSlurper().parse(archive.getInputStream(handModelEntry))
                 if (handModel.parent != 'minecraft:item/generated'
-                        || handModel.textures?.layer0 != "jetpack:entity/${stem}") {
+                        || handModel.textures?.layer0 != "jetpack:item/${stem}_hand") {
                     throw new GradleException("Invalid hand model or approved illustration reference in ${handModelPath}")
                 }
 
@@ -196,14 +198,14 @@ tasks.register('verifyModJarAssets') {
                     textureInput.close()
                 }
 
-                def entityTextureInput = archive.getInputStream(entityTextureEntry)
+                def handTextureInput = archive.getInputStream(handTextureEntry)
                 try {
-                    def entityImage = javax.imageio.ImageIO.read(entityTextureInput)
+                    def entityImage = javax.imageio.ImageIO.read(handTextureInput)
                     if (entityImage == null || !entityImage.colorModel.hasAlpha()) {
-                        throw new GradleException("Invalid separate hand texture: ${entityTexturePath}")
+                        throw new GradleException("Invalid separate hand texture: ${handTexturePath}")
                     }
                 } finally {
-                    entityTextureInput.close()
+                    handTextureInput.close()
                 }
 
                 def atlasInput = archive.getInputStream(backAtlasEntry)

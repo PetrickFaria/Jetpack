@@ -7,13 +7,14 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderType;
 
 /** Volumetric pack frame, tanks and twin thrusters, attached to the player's torso. */
 public final class JetpackBackModel {
-    public static final ModelLayerLocation LAYER = new ModelLayerLocation(new ResourceLocation("jetpack", "jetpack_back"), "main");
+    public static final ModelLayerLocation LAYER = new ModelLayerLocation(Identifier.fromNamespaceAndPath("jetpack", "jetpack_back"), "main");
     private final ModelPart root;
 
     public JetpackBackModel(ModelPart bakedRoot) { this.root = bakedRoot; }
@@ -62,7 +63,7 @@ public final class JetpackBackModel {
         return LayerDefinition.create(mesh, 150, 170);
     }
 
-    public void render(PoseStack poseStack, VertexConsumer buffer, int packedLight, int packedOverlay) {
-        root.render(poseStack, buffer, packedLight, packedOverlay);
+    public void submit(PoseStack pose, SubmitNodeCollector collector, RenderType type, int light, int overlay) {
+        collector.submitModelPart(root, pose, type, light, overlay, null);
     }
 }

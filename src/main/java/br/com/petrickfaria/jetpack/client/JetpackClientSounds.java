@@ -7,16 +7,16 @@ import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 import java.util.HashMap;
 import java.util.Map;
 
 /** Client playback for server-authoritative jetpack thrust state. */
-@Mod.EventBusSubscriber(modid = JetpackMod.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = JetpackMod.MOD_ID, value = Dist.CLIENT)
 public final class JetpackClientSounds {
     private static final Map<Integer, TurbineSound> ACTIVE = new HashMap<>();
     private static final boolean DEBUG = Boolean.getBoolean("jetpack.soundDebug");
@@ -68,8 +68,7 @@ public final class JetpackClientSounds {
     }
 
     @SubscribeEvent
-    public static void retryPendingSounds(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
+    public static void retryPendingSounds(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) { stopAll(); return; }
         if (mc.isPaused()) return;
@@ -83,7 +82,7 @@ public final class JetpackClientSounds {
             boolean thrust = !mc.player.isCreative() && !mc.player.isSpectator()
                     && br.com.petrickfaria.jetpack.player.JetpackFlight.shouldPlayThrustSound(
                     JetpackClientState.getFlight(id).active(), energy,
-                    mc.options.keyShift.isDown(), mc.player.isOnGround());
+                    mc.options.keyShift.isDown(), mc.player.onGround());
             setThrust(id, thrust);
         }
         for (int id : java.util.List.copyOf(DESIRED.keySet())) {

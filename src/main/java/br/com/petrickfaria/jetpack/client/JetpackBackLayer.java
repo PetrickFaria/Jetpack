@@ -1,43 +1,42 @@
 package br.com.petrickfaria.jetpack.client;
 
-import br.com.petrickfaria.jetpack.item.JetpackItem;
-import net.minecraft.client.model.PlayerModel;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.geom.EntityModelSet;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.registries.ForgeRegistries;
-import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.context.ContextKey;
 
-public final class JetpackBackLayer extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
+public final class JetpackBackLayer extends RenderLayer<AvatarRenderState, PlayerModel> {
+    static final ContextKey<Identifier> TEXTURE =
+            new ContextKey<>(Identifier.fromNamespaceAndPath("jetpack", "back_texture"));
     private final JetpackBackModel model;
 
-    public JetpackBackLayer(RenderLayerParent<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> parent, EntityModelSet models) {
+    public JetpackBackLayer(RenderLayerParent<AvatarRenderState, PlayerModel> parent, EntityModelSet models) {
         super(parent);
         this.model = new JetpackBackModel(models.bakeLayer(JetpackBackModel.LAYER));
     }
 
-    @Override
-    public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, AbstractClientPlayer player,
-                       float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks,
-                       float netHeadYaw, float headPitch) {
-        ItemStack stack = JetpackClientState.getEquipment(player.getId());
-        if (!(stack.getItem() instanceof JetpackItem)) return;
-        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        if (id == null) return;
-        ResourceLocation texture = new ResourceLocation(id.getNamespace(),
-                "textures/entity/back/" + id.getPath() + ".png");
+    static Identifier textureFor(Identifier itemId) {
+        return Identifier.fromNamespaceAndPath(itemId.getNamespace(), "textures/entity/back/" + itemId.getPath() + ".png");
+    }
 
-        poseStack.pushPose();
-        getParentModel().body.translateAndRotate(poseStack);
+    @Override
+    public void submit(PoseStack pose, SubmitNodeCollector collector, int light, AvatarRenderState player,
+                       float headYaw, float headPitch) {
+        Identifier texture = player.getRenderData(TEXTURE);
+        if (texture == null) return;
+
+        pose.pushPose();
+        getParentModel().body.translateAndRotate(pose);
         // The back face is +Z in the player model's local torso coordinates.
-        poseStack.translate(0.0D, 0.0D, 0.12D);
-        model.render(poseStack, buffer.getBuffer(RenderType.entityCutoutNoCull(texture)), packedLight, OverlayTexture.NO_OVERLAY);
-        poseStack.popPose();
+        pose.translate(0.0D, 0.0D, 0.12D);
+        model.submit(pose, collector, RenderTypes.entityCutoutNoCull(texture), light, OverlayTexture.NO_OVERLAY);
+        pose.popPose();
     }
 }
